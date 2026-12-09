@@ -6,7 +6,9 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#22282e",
-    "ios": { "supportsTablet": false },
+    "ios": {
+      "supportsTablet": false
+    },
     "android": {},
     "web": {
       "bundler": "metro",
@@ -15,6 +17,10 @@
       "shortName": "LiftLogger",
       "themeColor": "#22282e",
       "backgroundColor": "#22282e"
-    }
+    },
+    "plugins": [
+      "expo-web-browser"
+    ],
+    "scheme": "liftlogger"
   }
 }

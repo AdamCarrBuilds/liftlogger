@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SEED_VERSION, seedTemplates, v1SeedTemplates } from './seed';
+import { emptySnapshot, mergeOnLogin, pullRemote, pushDiff, touchProfile } from './sync';
 
 const KEY = 'liftlogger:v1';
 
@@ -28,10 +29,18 @@ function migrate(saved) {
   return { ...saved, templates: [...seedTemplates.filter((t) => !ids.has(t.id)), ...kept], seedVersion: SEED_VERSION };
 }
 
-// Whole app state lives in one JSON blob — small enough for a personal log.
-export function useStore() {
+const seedIds = new Set(seedTemplates.map((t) => t.id));
+
+// Whole app state lives in one JSON blob on the device (works offline); when signed in,
+// templates, finished workouts and settings are mirrored to Supabase after every change.
+export function useStore(user) {
   const [state, setState] = useState(null);
+  const [sync, setSync] = useState({ status: 'idle', at: null, error: null });
   const loaded = useRef(false);
+  const synced = useRef(null); // last snapshot the server confirmed, null until the first pull
+  const pushing = useRef(false);
+  const latest = useRef(null);
+  latest.current = state;
 
   useEffect(() => {
     AsyncStorage.getItem(KEY)
@@ -44,8 +53,73 @@ export function useStore() {
     if (loaded.current && state) AsyncStorage.setItem(KEY, JSON.stringify(state)).catch(() => {});
   }, [state]);
 
+  const userId = user?.id;
+  const stateReady = !!state;
+
+  // On sign-in: pull the account's data and merge it with whatever is on this device.
+  useEffect(() => {
+    if (!userId || !stateReady) return;
+    let cancelled = false;
+    synced.current = null;
+    setSync({ status: 'syncing', at: null, error: null });
+    (async () => {
+      try {
+        await touchProfile(user);
+        const remote = await pullRemote(userId);
+        if (cancelled) return;
+        const merged = mergeOnLogin(latest.current, remote, seedIds);
+        synced.current = merged.synced || emptySnapshot;
+        setState({ ...merged.state }); // always a new object so the push effect below runs
+        setSync({ status: 'ok', at: Date.now(), error: null });
+      } catch (e) {
+        if (!cancelled) setSync({ status: 'error', at: null, error: e.message || String(e) });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, stateReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const push = useCallback(async () => {
+    if (!userId || !synced.current || pushing.current || !latest.current) return;
+    pushing.current = true;
+    const target = latest.current;
+    try {
+      setSync((s) => ({ ...s, status: 'syncing' }));
+      synced.current = await pushDiff(userId, synced.current, target);
+      setSync({ status: 'ok', at: Date.now(), error: null });
+    } catch (e) {
+      setSync({ status: 'error', at: null, error: e.message || String(e) });
+    } finally {
+      pushing.current = false;
+    }
+    // Something changed while we were sending: go again.
+    if (latest.current !== target) push();
+  }, [userId]);
+
+  // Debounced push after each change; retry every 30 s while the last attempt failed.
+  useEffect(() => {
+    if (!userId || !state || !synced.current) return;
+    const t = setTimeout(push, 800);
+    return () => clearTimeout(t);
+  }, [state, userId, push]);
+  useEffect(() => {
+    if (sync.status !== 'error' || !synced.current) return;
+    const t = setInterval(push, 30000);
+    return () => clearInterval(t);
+  }, [sync.status, push]);
+
   const update = useCallback((fn) => setState((prev) => ({ ...prev, ...fn(prev) })), []);
-  return [state, update];
+
+  // Signing out wipes this device's copy so the next account starts clean (the data stays in Supabase).
+  const reset = useCallback(async () => {
+    synced.current = null;
+    await AsyncStorage.removeItem(KEY).catch(() => {});
+    setState(initial);
+    setSync({ status: 'idle', at: null, error: null });
+  }, []);
+
+  return [state, update, sync, reset];
 }
 
 // Native uses Alert; web (where Alert is a no-op and window.confirm may be blocked) uses the in-app dialog in App.js.

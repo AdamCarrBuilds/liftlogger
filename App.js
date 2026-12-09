@@ -10,6 +10,9 @@ import WorkoutScreen, { workoutFromTemplate } from './src/screens/WorkoutScreen'
 import ActiveWorkout from './src/screens/ActiveWorkout';
 import TemplateEditor from './src/screens/TemplateEditor';
 import SettingsScreen from './src/screens/SettingsScreen';
+import LoginScreen from './src/screens/LoginScreen';
+import { useAuth } from './src/useAuth';
+import { signOut } from './src/supabase';
 
 const TABS = [
   { key: 'overview', label: 'Overview', icon: '▦' },
@@ -18,7 +21,8 @@ const TABS = [
 ];
 
 export default function App() {
-  const [state, update] = useStore();
+  const session = useAuth();
+  const [state, update, sync, resetLocal] = useStore(session?.user);
   const [tab, setTab] = useState('workout');
   const [workoutOpen, setWorkoutOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState(null);
@@ -33,7 +37,16 @@ export default function App() {
     if (presence.status === 'away') setDismissed((d) => ({ ...d, arrive: false }));
   }, [presence.status]);
 
-  if (!state) {
+  if (session === null) {
+    return (
+      <View style={styles.root}>
+        <StatusBar barStyle="light-content" backgroundColor={colors.bg} />
+        <LoginScreen />
+      </View>
+    );
+  }
+
+  if (!state || session === undefined) {
     return (
       <View style={[styles.root, { justifyContent: 'center' }]}>
         <ActivityIndicator color={colors.accent} />
@@ -149,7 +162,17 @@ export default function App() {
 
       {settingsOpen && (
         <View style={StyleSheet.absoluteFill}>
-          <SettingsScreen {...screenProps} presence={presence} close={() => setSettingsOpen(false)} />
+          <SettingsScreen
+            {...screenProps}
+            presence={presence}
+            account={{ email: session.user.email, sync }}
+            signOut={() =>
+              confirm('Sign out', 'This device\'s copy is cleared. Your data stays in your account.', async () => {
+                setSettingsOpen(false);
+                await signOut();
+                await resetLocal();
+              }, 'Sign out')
+            } close={() => setSettingsOpen(false)} />
         </View>
       )}
 

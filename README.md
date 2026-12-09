@@ -19,3 +19,20 @@ npm start           # Expo dev server (scan QR with Expo Go)
 npm run web         # browser
 npm run build:web   # static export to dist/ (what Vercel serves)
 ```
+
+## Account & cloud sync (Supabase)
+
+- Sign in with Google. Templates, finished workouts and settings sync to Supabase after every change.
+  - The app is local-first: it works offline, and a failed sync retries every 30 s.
+  - On first sign-in on a device, local data is merged into the account.
+  - Signing out clears the device copy; the data stays in the account.
+- Schema and row-level security live in `supabase/schema.sql`. Each user can only read and write their own rows.
+  - `set_log` is a flattened view, one row per set, used for analysis. It isn't exposed through the public API.
+- The publishable key in `src/supabase.js` is meant to be public. Never commit the secret or service key.
+
+## Weekly progress review
+
+`agent/` holds what a scheduled Claude agent uses to review the log each week:
+- `fetch.sh` runs a **read-only** SQL query through the Supabase Management API.
+- `weekly.sql` pulls the week plus 12 weeks of trends.
+- `weekly-review.md` is the analysis rubric and email format.

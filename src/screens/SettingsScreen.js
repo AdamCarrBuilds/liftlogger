@@ -7,7 +7,7 @@ import BackupSection from './BackupSection';
 
 const RADII = [75, 150, 300];
 
-export default function SettingsScreen({ state, update, presence, close }) {
+export default function SettingsScreen({ state, update, presence, close, account, signOut }) {
   const settings = { ...defaultSettings, ...state.settings };
   const gym = { ...defaultSettings.gym, ...settings.gym };
   const setSettings = (patch) => update((prev) => ({ settings: { ...defaultSettings, ...prev.settings, ...patch } }));
@@ -105,11 +105,29 @@ export default function SettingsScreen({ state, update, presence, close }) {
           ))}
         </View>
 
+        {account && (
+          <>
+            <Text style={[styles.section, { marginTop: 28 }]}>ACCOUNT</Text>
+            <Text style={{ color: colors.text, fontSize: 15 }}>{account.email}</Text>
+            <Text style={[s.muted, { marginTop: 4 }]}>{syncLabel(account.sync)}</Text>
+            <Pressable hitSlop={8} onPress={signOut} style={{ marginTop: 10, alignSelf: 'flex-start' }}>
+              <Text style={{ color: colors.danger, fontWeight: '700', letterSpacing: 1, fontSize: 13 }}>SIGN OUT</Text>
+            </Pressable>
+          </>
+        )}
+
         <Text style={[styles.section, { marginTop: 28 }]}>BACKUP</Text>
         <BackupSection state={state} update={update} />
       </ScrollView>
     </View>
   );
+}
+
+function syncLabel(sync) {
+  if (sync.status === 'syncing') return 'Syncing…';
+  if (sync.status === 'error') return `Not synced, will retry: ${sync.error}`;
+  if (sync.at) return `Synced ${new Date(sync.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  return 'Waiting to sync';
 }
 
 const Arrow = ({ label, onPress, disabled }) => (
